@@ -77,6 +77,7 @@ class FloatingLyricsBox:
             font=(theme.get("font_family", "Consolas"), 8, "bold"),
         )
         close_btn.pack(side="right")
+
         self.lyric_label = tk.Label(
             self.frame,
             text="",
@@ -102,6 +103,11 @@ class FloatingLyricsBox:
         self.roam_interval = int(theme.get("roam_interval_ms", 30))
 
         self.start_time = time.monotonic()
+        self.type_speed_ms = int(theme.get("speed_type_ms", 45))
+        self._active_lyrics = " "
+        self._typed_chars = 0
+        self._last_type_chars = self.start_time
+
         self._start_audio()
         self._tick()
 
@@ -133,6 +139,23 @@ class FloatingLyricsBox:
                 break
         return current
 
+    def _update_typewriter(self, elapsed: float, now: float) -> None:
+        target_line = self._current_lyric(elapsed)
+
+        if target_line != self._active_lyric:
+            self._active_lyric = target_line
+            self._typed_chars = 0
+            self._last_type_time = now
+            self.lyric_label.config(text="")
+
+        if self._typed_chars < len(self._active_lyric):
+            elapsed_ms = (now - self._last_type_time) * 1000
+            if elapsed_ms >= self.type_speed_ms:
+                steps = max(1, int(elapsed_ms // self.type_speed_ms))
+                self._typed_chars = min(len(self._active_lyric), self._typed_chars + steps)
+                self._last_type_time = now
+                self.lyric_label.config(text=self._active_lyric[: self._typed_chars])
+
     def _roam_step(self) -> None:
         if not self.roam:
             return
@@ -153,12 +176,13 @@ class FloatingLyricsBox:
         self.root.geometry(f"+{x}+{y}")
 
     def _tick(self) -> None:
-        elapsed = time.monotonic() - self.start_time
+        now = time.monotonic()
+        elapsed = now - self.start_time
         if elapsed >= self.duration:
             self.close()
             return
 
-        self.lyric_label.config(text=self._current_lyric(elapsed))
+        self._update_typewriter(elapsed, now)
         self._roam_step()
         self.root.after(self.roam_interval, self._tick)
 
